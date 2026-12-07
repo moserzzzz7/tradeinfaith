@@ -1814,6 +1814,16 @@ function drawCandle(ctx,k,x,BODY,H,col){
   ctx.fillRect(x,Math.min(yo,yc),BODY,Math.max(1.5,Math.abs(yc-yo)));
 }
 
+// Hintergrund-Animationen (Kerzen, Partikel) laufen gedrosselt auf 30 fps:
+// langsames Driften sieht gleich aus, auf 120-Hz-iPhones ist es aber ein Viertel
+// der Zeichenarbeit. Bewegung skaliert mit der vergangenen Zeit (k = 1 bei 60 fps),
+// damit das Tempo unabhaengig von der Bildrate bleibt.
+const BG_FRAME_MS=1000/30;
+function bgStep(st,now){
+  if(st.last && now-st.last<BG_FRAME_MS-1) return 0;
+  const k=st.last?Math.min(4,(now-st.last)/(1000/60)):1;
+  st.last=now; return k;
+}
 let _spRaf=null, _spRestart=null, _spShown=false;
 // Aufbauzeit des Hintergrund-Charts, von links bis die Breite steht. Der Discipline-
 // Balken laedt sich in der halben Zeit auf: er ist fertig, waehrend der Chart noch
@@ -1852,14 +1862,17 @@ function startSplashCanvas(){
   let off=0, t0=performance.now();
   _spRestart=()=>{ candles=[]; mk=makeCandleSim(); off=0; t0=performance.now(); };
 
-  function frame(){
+  const st={last:0};
+  function frame(now){
+    const k=bgStep(st,now||performance.now());
+    if(!k){ _spRaf=requestAnimationFrame(frame); return; }
     const soll=Math.min(NMAX,Math.floor((performance.now()-t0)/(SP_BUILD_MS/NMAX)));
     while(candles.length<soll) candles.push(mk());
     // Nachruecken erst, wenn die volle Breite steht -- sonst wandert der Chart unter
     // dem Wachsen weg und die Indizes verschieben sich mitten im Aufbau.
     if(candles.length>=NMAX){
-      off+=0.45;
-      if(off>=SLOT){ off-=SLOT; candles.shift(); candles.push(mk()); }
+      off+=0.45*k;
+      while(off>=SLOT){ off-=SLOT; candles.shift(); candles.push(mk()); }
     }
     colors();
     ctx.clearRect(0,0,W,H);
@@ -3589,7 +3602,7 @@ function setGlow(cat){
   a.style.background=map[cat][0]; b.style.background=map[cat][1];
 }
 
-function sizeCanvas(c){ const r=window.devicePixelRatio||1; c.width=Math.floor(window.innerWidth*r); c.height=Math.floor(window.innerHeight*r); const ctx=c.getContext('2d'); ctx.setTransform(r,0,0,r,0,0); return ctx; }
+function sizeCanvas(c){ const r=Math.min(window.devicePixelRatio||1,2); c.width=Math.floor(window.innerWidth*r); c.height=Math.floor(window.innerHeight*r); const ctx=c.getContext('2d'); ctx.setTransform(r,0,0,r,0,0); return ctx; }
 
 function startParts(){
   const c=document.getElementById('fparts'); if(!c) return;
@@ -3599,9 +3612,12 @@ function startParts(){
     for(let i=0;i<14;i++) faith.particles.push({x:Math.random()*window.innerWidth,y:Math.random()*window.innerHeight,vx:(Math.random()-0.5)*0.14,vy:(Math.random()-0.5)*0.14,r:1.5+Math.random()*2.6,a:0.04+Math.random()*0.05,col:cols[i%3]});
   }
   cancelAnimationFrame(faith.partRAF);
-  function frame(){
+  const st={last:0};
+  function frame(now){
+    const k=bgStep(st,now||performance.now());
+    if(!k){ faith.partRAF=requestAnimationFrame(frame); return; }
     const W=window.innerWidth,H=window.innerHeight; ctx.clearRect(0,0,W,H);
-    for(const p of faith.particles){ p.x+=p.vx; p.y+=p.vy; if(p.x<0)p.x=W; if(p.x>W)p.x=0; if(p.y<0)p.y=H; if(p.y>H)p.y=0; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fillStyle=p.col+p.a.toFixed(3)+')'; ctx.fill(); }
+    for(const p of faith.particles){ p.x+=p.vx*k; p.y+=p.vy*k; if(p.x<0)p.x=W; if(p.x>W)p.x=0; if(p.y<0)p.y=H; if(p.y>H)p.y=0; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fillStyle=p.col+p.a.toFixed(3)+')'; ctx.fill(); }
     faith.partRAF=requestAnimationFrame(frame);
   }
   frame();
@@ -4349,9 +4365,10 @@ function startRecapCandles(cv,animate){
   }
   function onResize(){ size(); draw(); }
   window.addEventListener('resize',onResize);
-  function frame(){
-    off+=0.35; if(off>=SLOT){ off-=SLOT; candles.shift(); candles.push(mk()); }
-    draw();
+  const st={last:0};
+  function frame(now){
+    const k=bgStep(st,now||performance.now());
+    if(k){ off+=0.35*k; while(off>=SLOT){ off-=SLOT; candles.shift(); candles.push(mk()); } draw(); }
     raf=requestAnimationFrame(frame);
   }
   if(animate===false) draw(); else frame();
