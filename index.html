@@ -110,6 +110,8 @@
   .btn-primary:hover{background:#4a6bf5}
   .upload-zone{border:1.5px dashed var(--border2);border-radius:var(--radius-sm);padding:22px;text-align:center;cursor:pointer;color:var(--muted);font-size:13px;transition:all .15s}
   .upload-zone:hover{border-color:var(--accent-border);color:var(--text);background:var(--accent-bg)}
+  .touch-only{display:none}
+  @media (hover:none) and (pointer:coarse){.touch-only{display:inline}.desk-only{display:none}}
   .kbd{background:var(--surface3);padding:2px 6px;border-radius:4px;font-size:11px;font-family:inherit;border:1px solid var(--border2)}
   .inline-btn{background:var(--accent-bg);border:1px solid var(--accent-border);color:var(--accent);padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
   .inline-btn:hover{background:var(--accent);color:#fff}
@@ -1178,7 +1180,7 @@
           </div>
           <div class="field">
             <label>Chart image (optional)</label>
-            <div class="upload-zone" onclick="document.getElementById('ln-img').click()"><span data-ico="image"></span> Attach a screenshot or chart</div>
+            <div class="upload-zone" onclick="document.getElementById('ln-img').click()"><span id="ln-shot-hint"><span data-ico="image"></span> Attach a screenshot or chart</span></div>
             <input type="file" id="ln-img" accept="image/*" style="display:none" onchange="handleLearnImg(this)">
             <img id="ln-img-prev" class="img-preview" alt="">
           </div>
@@ -1952,16 +1954,43 @@ function setScreenshotPreview(src){
   if(hint)hint.innerHTML=ico('checkcircle')+' Screenshot loaded &nbsp;<button type="button" class="inline-btn danger" onclick="event.stopPropagation();clearScreenshot()">'+ico('x')+'Remove</button>';
 }
 
-function loadImgFile(f){
-  const r=new FileReader();
-  r.onload=e=>{ setScreenshotPreview(e.target.result); };
-  r.readAsDataURL(f);
+function loadImgFile(f){ prepareImage(f).then(setScreenshotPreview); }
+
+// Handy-Fotos sind schnell 3-5 MB und landen als Base64 in der journal_data-Zeile.
+// Grosse Bilder deshalb auf max. 1920px Kante als JPEG verkleinern. Kleine
+// Desktop-Screenshots bleiben unveraendert (scharfe Chart-Linien).
+const IMG_MAX_EDGE=1920, IMG_KEEP_BYTES=600*1024;
+function readAsDataURL(f){ return new Promise((ok,fail)=>{ const r=new FileReader(); r.onload=e=>ok(e.target.result); r.onerror=fail; r.readAsDataURL(f); }); }
+async function prepareImage(f){
+  const original=await readAsDataURL(f);
+  try{
+    const img=await new Promise((ok,fail)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=fail; i.src=original; });
+    const w=img.naturalWidth, h=img.naturalHeight, scale=Math.min(1,IMG_MAX_EDGE/Math.max(w,h));
+    if(scale===1 && f.size<=IMG_KEEP_BYTES) return original;
+    const c=document.createElement('canvas');
+    c.width=Math.round(w*scale); c.height=Math.round(h*scale);
+    const ctx=c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(img,0,0,c.width,c.height);
+    const out=c.toDataURL('image/jpeg',0.85);
+    return out.length<original.length?out:original;
+  }catch(e){ return original; }
+}
+
+// Touch-Geraete haben kein Ctrl+V und keinen Clipboard-Button: dort nur "Tippen".
+// Umschalten per CSS (.desk-only/.touch-only), damit kein JS-Geraetecheck noetig ist.
+function shotHintHTML(withClipboard){
+  return ico('image')+'<span class="touch-only"> Tap to choose a photo</span><span class="desk-only"> Click to upload · or <kbd class="kbd">Ctrl+V</kbd> to paste'+(withClipboard?' · or <button type="button" class="inline-btn" onclick="event.stopPropagation();autoGrabClipboard()">'+ico('paste')+'Load last screenshot from clipboard</button>':'')+'</span>';
+}
+function initShotHints(){
+  const a=document.getElementById('screenshot-hint'); if(a)a.innerHTML=shotHintHTML(true);
+  const b=document.getElementById('q-shot-hint'); if(b)b.innerHTML=shotHintHTML(false);
+  const c=document.getElementById('ln-shot-hint'); if(c)c.innerHTML=ico('image')+'<span class="touch-only"> Tap to choose a photo</span><span class="desk-only"> Attach a screenshot or chart</span>';
 }
 
 function clearScreenshot(){
   const p=document.getElementById('img-prev'); p.src=''; p.style.display='none';
   document.getElementById('f-img').value='';
-  document.getElementById('screenshot-hint').innerHTML=ico('image')+' Click to upload · or <kbd class="kbd">Ctrl+V</kbd> to paste · or <button type="button" class="inline-btn" onclick="event.stopPropagation();autoGrabClipboard()">'+ico('paste')+'Load last screenshot from clipboard</button>';
+  document.getElementById('screenshot-hint').innerHTML=shotHintHTML(true);
 }
 
 async function autoGrabClipboard(){
@@ -2034,7 +2063,7 @@ function setMode(mode){
 let qForm={'q-instrument':'MNQ','q-direction':'Long'};
 function qChoice(field,btn){ const grp=btn.parentElement; grp.querySelectorAll('.opt').forEach(o=>o.classList.remove('sel')); btn.classList.add('sel'); qForm[field]=btn.dataset.v; qUpdateNotice(); }
 function qHandleImg(i){ const f=i.files[0]; if(f)qLoadImg(f); }
-function qLoadImg(f){ const r=new FileReader(); r.onload=e=>qSetShot(e.target.result); r.readAsDataURL(f); }
+function qLoadImg(f){ prepareImage(f).then(qSetShot); }
 function qSetShot(src){
   const p=document.getElementById('q-img-prev'); p.src=src; p.style.display='block';
   const h=document.getElementById('q-shot-hint');
@@ -2044,7 +2073,7 @@ function qClearShot(){
   const p=document.getElementById('q-img-prev'); p.src=''; p.style.display='none';
   const fi=document.getElementById('q-img'); if(fi)fi.value='';
   const h=document.getElementById('q-shot-hint');
-  if(h)h.innerHTML=ico('image')+' Click to upload · or <kbd class="kbd">Ctrl+V</kbd> to paste';
+  if(h)h.innerHTML=shotHintHTML(false);
 }
 function qGetShot(){ const p=document.getElementById('q-img-prev'); return p&&p.style.display!=='none'?p.src:''; }
 // Betrag aus einem freien Feld: typografisches Minus und Komma-Dezimal werden
@@ -3677,7 +3706,7 @@ function learnTab(t){
 
 function handleLearnImg(input){
   const f=input.files[0]; if(!f)return;
-  const r=new FileReader(); r.onload=e=>{ const p=document.getElementById('ln-img-prev'); p.src=e.target.result; p.style.display='block'; }; r.readAsDataURL(f);
+  prepareImage(f).then(src=>{ const p=document.getElementById('ln-img-prev'); p.src=src; p.style.display='block'; });
 }
 
 function clearLearnForm(){
@@ -4737,6 +4766,7 @@ async function init(){
 // einer anderen App (Passwort-Manager), und ein Reload wuerde die Eingaben loeschen.
 window.addEventListener('pageshow',function(e){ if(e.persisted && currentUser) location.reload(); });
 Journal.init();
+initShotHints();
 startIntro();
 init();
 </script>
