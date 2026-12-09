@@ -1,0 +1,14 @@
+{
+  "appId": "ch.tradeinfaith.app",
+  "appName": "TradeInFaith",
+  "webDir": "www",
+  "server": {
+    "url": "https://tradeinfaith.vercel.app",
+    "allowNavigation": ["tradeinfaith.vercel.app", "*.supabase.co"]
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#f7f6f3",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}
